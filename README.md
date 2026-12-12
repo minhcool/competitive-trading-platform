@@ -1,196 +1,96 @@
-# Orderbook
+# Competitive Trading Platform
 
-A C++20 limit order book and trading-game simulator.
+Start with 100,000 in virtual cash and trade fictional stocks in a 10-minute multiplayer match. The goal is to finish with the most valuable portfolio. You can also practice solo against a simulated market or write a bot to trade for you.
 
-The project currently provides an in-memory orderbook library with:
+A **C++20 matching engine** pairs buyers with sellers. Whether you trade through the web app or a Python bot, you use the same HTTP API to place orders, follow trades, and track your portfolio in real time.
 
-- price-time FIFO matching
-- buy and sell limit orders
-- market orders
-- IOC and FOK orders
-- explicit order replace/update
-- cancel by order ID
-- trader IDs and self-trade prevention
-- Clerk login support in the website
-- Clerk JWT signature verification in the API with `CLERK_JWT_KEY`
-- server-assigned HTTP order IDs
-- authenticated open-order, fill-history, and derived-position endpoints
-- room/lobby trade tape, last-trade marks, and simple portfolio valuation
-- single-player and competitive game rooms
-- single-player simulated market ticks with dynamic house liquidity
-- website session panel with lobby capacity, timers, track choice, account state, and recent trades
-- multiple competitive lobbies with independent books and enforced capacities
-- authenticated room/lobby enter and exit
-- one active session per user
-- one-minute leave/rejoin cooldown by default
-- waiting/starting/running/finished competitive lobby lifecycle
-- starting cash, available cash, reserved cash, and no-short/no-overspend checks
-- manual and bot tracks with chess-style Elo updates at game end
-- bot-facing HTTP workflow using the same room/lobby APIs
-- bot API keys through `ORDERBOOK_BOT_KEYS`
-- authenticated long-poll live update cursors for rooms/lobbies
-- request and mutation rate limiting
-- token-protected admin summary and lobby-finish controls
-- readiness and Prometheus-style metrics endpoints
-- a small standard-library Python example bot
-- optional PostgreSQL event/history persistence through `DATABASE_URL`
-- startup restore from a replayable PostgreSQL event log
-- checkpoint watermark records for future snapshot fast-forwarding
-- fictional room assets, including synthetic and masked-real-series profiles
-- room-scoped order books and portfolios
-- coarse-grained mutex protection
-- correctness tests
-- performance benchmarks
+**[Try the live demo](https://competitive-trading-platform.vercel.app/)** · [Run the engine locally](#run-the-engine-locally) · [Build a trading bot](docs/BOT_API.md)
 
-It is not connected to a real exchange. The current API and website are development prototypes. Runtime order books are still held in memory while the process is running; when `DATABASE_URL` is configured, PostgreSQL records a replayable event log plus query-friendly history tables and the API rebuilds session/order/account state from that event log on startup.
+## Try your first trade
 
-The game direction is:
+1. Sign in to the demo, choose **Solo Alpha Lab**, and click **Enter room**. The simulator supplies buy and sell orders, so you can start without other players.
+2. Select **NOVA**. In **Order Ticket**, choose **Buy** and **Market**, set the quantity to **1**, and click **Submit**.
+3. In **Account**, check **Recent Fills** for the price you paid and **Positions** for the share you now own.
 
-```text
-Trading engine
-  -> rooms
-  -> fictional assets
-  -> human users, bots, and simulated liquidity
-  -> portfolio valuation and leaderboard-ready scoring
+## Compete with other players
+
+Choose **Aurora Competitive** and join a lobby for 10, 15, or 20 players. Each lobby has its own market. The countdown starts when the lobby is at least half full. If you're switching from solo play, click **Exit** and wait one minute before joining.
+
+When time runs out, the server adds your remaining cash to the value of your shares at their last traded prices. That total determines your rank. The platform ranks manual traders and bots separately and updates their Elo ratings after each match.
+
+## How orders match
+
+An order book lists outstanding buy and sell orders. The engine gives buyers the lowest available sell price and sellers the highest available buy price. At the same price, the oldest order takes priority. This rule is called **price-time priority**.
+
+In the [C++ demo](examples/demo.cpp), a buyer wants 12 shares and will pay at most 101 per share.
+
+| Sell price | Shares available | Shares bought | Shares left for sale |
+| ---: | ---: | ---: | ---: |
+| 100 | 10 | 10 | 0 |
+| 101 | 5 | 2 | 3 |
+
+The limit of 101 is a ceiling. The buyer pays 100 for the first 10 shares and 101 for the last two, averaging **100.167** per share.
+
+## How the platform works
+
+| Component | Responsibility |
+| --- | --- |
+| [Web app](web/src/main.tsx) | React and TypeScript display live orders, trades, cash, and positions. Clerk handles sign-in. |
+| [C++ HTTP server](apps/api_server.cpp) | Verifies sessions, runs timed matches, and checks that players have enough cash or shares before accepting orders. Clients receive updates through HTTP long polling. |
+| [Matching engine](src/orderbook.cpp) | Maintains a book per symbol with integer prices and a queue at each price. A mutex protects each book when multiple threads submit orders. |
+| [PostgreSQL](docs/DEPLOY_API.md) | The server keeps active markets in memory. With PostgreSQL enabled, it records events and replays them on startup to restore orders, sessions, and accounts. |
+
+The engine supports limit, market, immediate-or-cancel, and fill-or-kill orders. Traders can cancel or replace open orders. The engine prevents a trader from matching against their own orders.
+
+## Run the engine locally
+
+The demo and tests need a C++20 compiler and GNU Make. They run without a server, database, or account. On Windows with MinGW, use `mingw32-make` in place of `make`.
+
+```sh
+git clone https://github.com/minhcool/competitive-trading-platform.git
+cd competitive-trading-platform
+make demo
+make test
 ```
 
-## Layout
+The demo prints `Filled 12 at average price 100.167` and shows the three shares still for sale at 101.
 
-```text
-include/orderbook/     public headers
-src/                   orderbook implementation
-tests/                 correctness tests
-examples/              small hardcoded demo
-benchmarks/            performance benchmark harness
-docs/                  API reference
-```
+### Engine performance
 
-## Requirements
+Run `make perf` to benchmark the [in-memory engine](benchmarks/perf_orderbook.cpp). The table shows median throughput across seven runs on an AMD Ryzen AI 9 HX 370 with GCC 15.1 on Windows (`-O2 -DNDEBUG`). The benchmarks exclude HTTP and database work.
 
-- C++20 compiler, tested with `g++`
-- OpenSSL development libraries for the API server JWT verifier
-- `mingw32-make` on Windows
+| Workload | Operations per run | Operations per second |
+| --- | ---: | ---: |
+| Add limit orders that stay on the book | 10,000 | 421,900 |
+| Submit orders from four threads to one book | 8,000 | 313,980 |
+| Cancel orders by ID | 5,000 | 1,642,845 |
+| Replace open orders | 5,000 | 1,016,880 |
 
-## Quickstart
+## Run the full app
 
-From PowerShell:
+The following commands use PowerShell on Windows. Install the OpenSSL development libraries for MinGW and Node.js 22.12 or later. Use the public keys from a single Clerk application for both terminals.
+
+**Terminal 1** — Set `CLERK_JWT_KEY` to the contents of your Clerk JWT public key file and start the API on port 8080.
 
 ```powershell
-cd C:\Users\nqmin\Documents\Projects\Orderbook
-mingw32-make test
-```
-
-Run the demo:
-
-```powershell
-mingw32-make demo
-```
-
-Run performance benchmarks:
-
-```powershell
-mingw32-make perf
-```
-
-Build the local HTTP API server:
-
-```powershell
-mingw32-make api-build
-```
-
-Run the local HTTP API server:
-
-```powershell
+$env:CLERK_JWT_KEY = Get-Content -Raw -LiteralPath "path\to\clerk-public-key.pem"
 mingw32-make api
 ```
 
-Run the website:
+**Terminal 2** — From the repository root, install the web dependencies and set your Clerk publishable key.
 
 ```powershell
 cd web
-npm install
-Copy-Item .env.example .env
+npm ci
+$env:VITE_CLERK_PUBLISHABLE_KEY = "pk_test_replace_me"
 npm run dev
 ```
 
-Run the competitive lobby API integration test:
+Open [the local console](http://127.0.0.1:5173). The default local build keeps state in memory. For persistence, use the [Docker build with PostgreSQL](docs/DEPLOY_API.md) and set `DATABASE_URL`.
 
-```powershell
-mingw32-make api-test
-```
+## Developer guides
 
-Run the example single-player bot against a local API server:
-
-```powershell
-$env:ORDERBOOK_ALLOW_UNVERIFIED_JWT = "1"
-mingw32-make api
-```
-
-In another terminal:
-
-```powershell
-python examples/simple_bot.py --api http://localhost:8080 --mode single --iterations 10
-```
-
-Remove generated build files:
-
-```powershell
-mingw32-make clean
-```
-
-## Minimal Example
-
-```cpp
-#include "orderbook/orderbook.h"
-
-#include <iostream>
-
-int main() {
-    orderbook book;
-
-    book.sell(10, 1, 100, 5);              // trader 10, order 1, price 100, qty 5
-    SubmitResult result = book.buy(20, 2, 100, 3);
-
-    std::cout << "filled=" << result.filledQuantity
-              << " avg=" << result.averagePrice() << "\n";
-
-    book.print(std::cout);
-}
-```
-
-Compile manually:
-
-```powershell
-g++ -std=c++20 -Wall -Wextra -pedantic -Iinclude examples/demo.cpp src/orderbook.cpp -o build/orderbook_demo.exe
-```
-
-## API Docs
-
-See [docs/API.md](docs/API.md).
-
-For local HTTP GET/POST endpoints, see [docs/HTTP_API.md](docs/HTTP_API.md).
-
-For the Vercel-ready website, see [docs/WEBSITE.md](docs/WEBSITE.md).
-
-For deploying the C++ API server, see [docs/DEPLOY_API.md](docs/DEPLOY_API.md).
-
-For bot clients, see [docs/BOT_API.md](docs/BOT_API.md).
-
-## Current Limitations
-
-- No CLI yet.
-- Local HTTP API exists for testing, but it is not production-grade.
-- No WebSocket/FIX API yet; live updates currently use authenticated long-polling.
-- Website uses Clerk login, but roles are not implemented yet.
-- Local fake-token auth requires explicitly setting `ORDERBOOK_ALLOW_UNVERIFIED_JWT=1`.
-- PostgreSQL restore replays the ordered event log from the beginning; checkpoint rows are watermarks, not full snapshot fast-forward restore yet.
-- Events created before the replay-log migration remain history-only and are not enough to rebuild live state.
-- No deposits, withdrawals, margin, or settlement.
-- Portfolio values are estimates from starting cash, fill cash flow, reserved cash, and in-memory last-trade marks.
-- Competitive lobbies are currently seeded at startup; dynamic lobby creation and matchmaking are not implemented yet.
-- No news engine or bot tournament scheduler yet.
-- Bot API keys are configured by env var, not self-service user-generated keys yet.
-- Masked-real-series assets are only metadata placeholders until a licensed historical data import exists.
-- No tick size or lot size validation.
-- Cancel and replace still scan the book instead of using an order ID index.
-- Mutex locking is correct but coarse-grained.
+- [C++ order book API](docs/API.md) and [HTTP endpoints](docs/HTTP_API.md)
+- [Bot authentication and trading](docs/BOT_API.md) with a [Python example](examples/simple_bot.py)
+- [Website configuration](docs/WEBSITE.md) and [API deployment](docs/DEPLOY_API.md)
+- [Engine tests](tests/test_orderbook.cpp) and [lobby tests](tests/test_api_lobbies.ps1). Run `mingw32-make api-test` on Windows to test lobbies, authentication, and server controls.
