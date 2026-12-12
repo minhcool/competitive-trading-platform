@@ -1,14 +1,14 @@
 # Competitive Trading Platform
 
-Start with 100,000 in virtual cash and trade fictional stocks in a 10-minute multiplayer match. The goal is to finish with the most valuable portfolio. You can also practice solo against a simulated market or write a bot to trade for you.
+**[Open the live app](https://competitive-trading-platform.vercel.app/)** · [Build a trading bot](docs/BOT_API.md) · [Run the engine locally](#run-the-engine-locally)
 
-A **C++20 matching engine** pairs buyers with sellers. Whether you trade through the web app or a Python bot, you use the same HTTP API to place orders, follow trades, and track your portfolio in real time.
+Competitive Trading Platform is a real-time trading simulator you can play in your browser. Practice solo or join a 10-minute multiplayer match. Everyone starts with 100,000 in virtual cash. Trade fictional stocks and try to finish with the most valuable portfolio.
 
-**[Try the live demo](https://competitive-trading-platform.vercel.app/)** · [Run the engine locally](#run-the-engine-locally) · [Build a trading bot](docs/BOT_API.md)
+**Vercel** hosts the React and TypeScript web app. **Render** runs the C++20 matching engine and HTTP API. The server tracks portfolios in real time and updates Elo ratings after each match. You can also write a Python bot that trades through the same API as the web app.
 
 ## Try your first trade
 
-1. Sign in to the demo, choose **Solo Alpha Lab**, and click **Enter room**. The simulator supplies buy and sell orders, so you can start without other players.
+1. Sign in, choose **Solo Alpha Lab**, and click **Enter room**. The simulator supplies buy and sell orders, so you can start without other players.
 2. Select **NOVA**. In **Order Ticket**, choose **Buy** and **Market**, set the quantity to **1**, and click **Submit**.
 3. In **Account**, check **Recent Fills** for the price you paid and **Positions** for the share you now own.
 
@@ -66,7 +66,7 @@ Run `make perf` to benchmark the [in-memory engine](benchmarks/perf_orderbook.cp
 | Cancel orders by ID | 5,000 | 1,642,845 |
 | Replace open orders | 5,000 | 1,016,880 |
 
-## Run the full app
+## Run the full app locally
 
 The following commands use PowerShell on Windows. Install the OpenSSL development libraries for MinGW and Node.js 22.12 or later. Use the public keys from a single Clerk application for both terminals.
 
